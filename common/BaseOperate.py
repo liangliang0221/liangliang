@@ -16,9 +16,23 @@ if _PROJECT_ROOT not in sys.path:
 from common.logs import log
 import time
 from appium.webdriver.common.appiumby import AppiumBy
+from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException
 from selenium.webdriver.support import expected_conditions as EC
 
 log = log()
+
+def text_xpath(text, contains=False):
+    text = str(text)
+    if "'" not in text:
+        value = f"'{text}'"
+    elif '"' not in text:
+        value = f'"{text}"'
+    else:
+        parts = [f"'{part}'" for part in text.split("'")]
+        separator = ', "\'", '
+        value = f"concat({separator.join(parts)})"
+    return f"//*[contains(@text, {value})]" if contains else f"//*[@text={value}]"
+
 
 class Baseoperate:
     """
@@ -234,7 +248,8 @@ class Baseoperate:
             bool: 存在且可见则 True，否则 False
         """
         try:
-            self.driver.find_element(AppiumBy.ID,id).is_displayed()
+            if not self.driver.find_element(AppiumBy.ID, id).is_displayed():
+                raise AssertionError("元素不可见")
             log.info('当前页面存在此元素：' + '%s' % id)
             return True
         except:
@@ -253,13 +268,23 @@ class Baseoperate:
             bool: 存在且可见则 True，否则 False
         """
         try:
-            self.driver.find_element(AppiumBy.XPATH,xpath).is_displayed()
+            if not self.driver.find_element(AppiumBy.XPATH, xpath).is_displayed():
+                raise AssertionError("元素不可见")
             log.info('当前页面存在此元素：' + '%s' % xpath)
             return True
         except:
             self.screenshot()
             log.error('当前页面不存在此元素：' + '%s' % xpath)
             return False
+
+    def find_android_uiautomator(self, selector):
+        try:
+            if self.driver.find_element(AppiumBy.ANDROID_UIAUTOMATOR, selector).is_displayed():
+                return True
+        except (NoSuchElementException, StaleElementReferenceException):
+            pass
+        self.screenshot()
+        return False
 
     def find_xpath_name(self, name):
         """
@@ -272,9 +297,10 @@ class Baseoperate:
             bool: 存在且可见则 True，否则 False
         """
 
-        findname = "//*[@text='%s']" % (name)
+        findname = text_xpath(name)
         try:
-            self.driver.find_element(AppiumBy.XPATH,findname).is_displayed()
+            if not self.driver.find_element(AppiumBy.XPATH, findname).is_displayed():
+                raise AssertionError("元素不可见")
             log.info('当前页面存在此元素：' + '%s' % name)
             return True
         except:
@@ -293,9 +319,10 @@ class Baseoperate:
             bool: 存在且可见则 True，否则 False
         """
 
-        findname = "//*[@contains(text(),'%s']" % (name)
+        findname = text_xpath(name, contains=True)
         try:
-            self.driver.find_element(AppiumBy.XPATH,findname).is_displayed()
+            if not self.driver.find_element(AppiumBy.XPATH, findname).is_displayed():
+                raise AssertionError("元素不可见")
             log.info('当前页面存在此元素：' + '%s' % name)
             return True
         except:
@@ -369,7 +396,7 @@ class Baseoperate:
 
     def get_xpath_name(self, name):
         """使用 xpath 文本精确匹配定位页面元素（非递归：失败 raise）"""
-        findname = "//*[@text='%s']" % name
+        findname = text_xpath(name)
         try:
             WebDriverWait(self.driver, 20, 1).until(EC.visibility_of_element_located((AppiumBy.XPATH, findname)))
             element = self.driver.find_element(AppiumBy.XPATH, findname)
@@ -387,7 +414,7 @@ class Baseoperate:
 
     def get_xpath_contains(self, name):
         """使用 xpath 文本模糊匹配定位页面元素（非递归：失败 raise）"""
-        findname = "//*[@contains(text(),'%s']" % (name)
+        findname = text_xpath(name, contains=True)
         try:
             WebDriverWait(self.driver, 20, 1).until(EC.visibility_of_element_located((AppiumBy.XPATH, findname)))
             element = self.driver.find_element(AppiumBy.XPATH, findname)

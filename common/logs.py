@@ -30,7 +30,7 @@ class log:
         """
 
         filename = 'Appium-' + ''.join(time.strftime('%Y%m%d')) + ''.join('.txt')  # 设置log名
-        self.logname = os.path.join(log_path, filename)
+        self.logname = os.path.join(os.environ.get("WORKBENCH_TEST_LOG_DIR") or log_path, filename)
         self.logger = logging.getLogger()
         self.logger.setLevel(logging.DEBUG)
         # 设置日志输出格式

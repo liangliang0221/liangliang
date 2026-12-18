@@ -21,10 +21,7 @@ from common.GetDriver import yaml_profile_data
 
 PATH = lambda p: os.path.abspath(os.path.join(os.path.dirname(__file__), p))
 
-yamlpath = PATH("../data/login/yaml_login_huange.yaml")
-print(yamlpath)
-# 注意：这里是「启动参数」配置（capability），不是用例文件；ReadFile 以 common/ 为基准解析相对路径
-driver = yaml_profile_data("../config/activity.yaml")
+yamlpath = PATH("../data/bounty/yaml_bounty_champion_main.yaml")
 
 class Shakedown:
     """
@@ -52,4 +49,6 @@ class Shakedown:
 
 
 if __name__ == '__main__':
+    print(yamlpath)
+    driver = yaml_profile_data("../config/activity.yaml")
     Shakedown(driver).shakedown()

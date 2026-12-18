@@ -5,10 +5,36 @@
 # @Software: PyCharm
 
 import os
-import yaml
-from yamlinclude import YamlIncludeConstructor
+from urllib.parse import urlsplit
 
-YamlIncludeConstructor.add_to_loader_class(loader_class=yaml.FullLoader)
+import yaml
+
+try:
+    from yamlinclude import YamlIncludeConstructor
+except ImportError:
+    YamlIncludeConstructor = None
+
+if not callable(getattr(YamlIncludeConstructor, "add_to_loader_class", None)):
+    import yaml_include
+
+    YamlIncludeConstructor = getattr(yaml_include, "YamlIncludeConstructor", None)
+if callable(getattr(YamlIncludeConstructor, "add_to_loader_class", None)):
+    YamlIncludeConstructor.add_to_loader_class(loader_class=yaml.FullLoader)
+else:
+    include = yaml_include.Constructor()
+
+    def include_local_yaml(loader, node):
+        path = loader.construct_scalar(node)
+        drive, local_path = os.path.splitdrive(path)
+        # The modern constructor can open URLs. The framework uses local includes.
+        if (len(drive) > 2 or path.startswith(("//", "\\\\")) or "://" in path
+                or "::" in path or urlsplit(local_path).scheme):
+            raise yaml.constructor.ConstructorError(
+                None, None, "!include expects a local file path", node.start_mark
+            )
+        return include(loader, node)
+
+    yaml.FullLoader.add_constructor("!include", include_local_yaml)
 
 PATH = lambda p: os.path.abspath(os.path.join(os.path.dirname(__file__), p))
 

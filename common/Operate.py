@@ -16,8 +16,12 @@ index：ids、classname时用到，用于输入第几序列
 times:back、swipe_up等时用到，用于输入次数
 '''
 
+import json
+import os
+from pathlib import Path
+
 from .GetYaml import getyaml
-from .BaseOperate import Baseoperate
+from .BaseOperate import Baseoperate, text_xpath
 from .logs import log
 # from appium.webdriver.common.touch_action import TouchAction
 from selenium.webdriver import ActionChains
@@ -118,9 +122,9 @@ class Operate:
             None: 不存在
         """
         if find_type == 'name':
-            by, value = AppiumBy.XPATH, "//*[@text='%s']" % element_info
+            by, value = AppiumBy.XPATH, text_xpath(element_info)
         elif find_type == 'contains_name':
-            by, value = AppiumBy.XPATH, "//*[contains(@text,'%s')]" % element_info
+            by, value = AppiumBy.XPATH, text_xpath(element_info, contains=True)
         elif find_type == 'id':
             by, value = AppiumBy.ID, element_info
         elif find_type == 'xpath':
@@ -153,172 +157,267 @@ class Operate:
             Exception: 当元素无法识别或执行失败时抛出（例如点击/长按/输入/清除等分支）。
         """
 
-        for i in range(self.yaml.caselen()):
-            path = self.yaml.get_path(i)
-            body = self.yaml.get_title()
-            log_success = ('操作：' + str(path))
-            log_lose = ('执行失败：文件位置：' + str(body) + ',' + '操作：' + str(path))
+        report = os.environ.get("WORKBENCH_STEP_REPORT")
+        failure_report = os.environ.get("WORKBENCH_FAILURE_REPORT")
+        progress = os.environ.get("WORKBENCH_STEP_PROGRESS")
+        stop_file = os.environ.get("WORKBENCH_STOP_FILE")
+        document = self.yaml.alldata()
+        group = self.yaml.get_title()
+        if failure_report:
+            from failure_evidence import capture_failure, remember_sensitive_inputs, step_failure
 
-            # 元素点击操作逻辑
-            if self.yaml.get_operate_type(i) == 'click':
-                # 隐式等待3s
-                self.driver.implicitly_wait(3)
+            failure_report = Path(failure_report)
+            case_attempt = int(os.environ.get("WORKBENCH_CASE_ATTEMPT", "1"))
+            remember_sensitive_inputs(
+                str(step.get("send_content", ""))
+                for step in document["testcase"]
+                if step["operate_type"] == "send_keys" and (
+                    step.get("credential_ref") or any(word in str(step["path"])
+                                                      for word in ("密码", "密碼", "手机号", "手機號", "验证码", "驗證碼"))
+                )
+            )
+        try:
+            source = Path(self.path).resolve().relative_to(Path(__file__).resolve().parents[1]).as_posix()
+        except ValueError:
+            source = Path(self.path).name
+        for i, step in enumerate(document["testcase"]):
+            if stop_file and Path(stop_file).is_file():
+                raise InterruptedError("批次停止请求已收到。")
+            action = step["operate_type"]
+            name = str(step["path"])
+            if action == "send_keys" and any(word in name for word in ("密码", "密碼", "手机号", "手機號", "验证码", "驗證碼")):
+                content = str(step.get("send_content", ""))
+                if content:
+                    name = name.replace(content, "••••")
+            outcome = {"name": name, "group": group, "source": source, "number": i + 1, "kind": action}
+            expected = step.get("expected")
+            if expected:
+                outcome["expected"] = str(expected)
+            elif action == "check":
+                outcome["expected"] = name
+            if progress:
+                Path(progress).write_text(json.dumps(outcome, ensure_ascii=False), encoding="utf-8")
+            step_attempt = 1
+            try:
                 try:
-                    log().info(log_success)
-                    self._resolve_element(i).click()
-                except Exception:
-                    log().error(log_lose)
+                    completed = self._execute_step(i, action, name, group, step)
+                except InterruptedError:
                     raise
-
-            # 元素存在则点击，不存在则跳过该步骤（用于可选入口/引导页）
-            elif self.yaml.get_operate_type(i) == 'click_if_exist':
-                self.driver.implicitly_wait(3)
-                try:
-                    element = self._find_if_exist(
-                        self.yaml.get_findtype(i), self.yaml.get_elementinfo(i), self.yaml.get_index(i)
-                    )
-                except Exception:
-                    element = None
-                if element is None:
-                    log().warn('元素不存在，跳过该步骤：' + str(path))
+                except Exception as error:
+                    if stop_file and Path(stop_file).is_file():
+                        raise InterruptedError("批次停止请求已收到。") from error
+                    if failure_report:
+                        capture_failure(failure_report, step_failure(error, outcome, case_attempt, step_attempt),
+                                        self._workbench_failure_screenshot)
+                    outcome["retries"] = 1
+                    log().warn(f"步骤执行失败，重试当前步骤：{name}（{type(error).__name__}）")
+                    if progress:
+                        Path(progress).write_text(json.dumps(outcome, ensure_ascii=False), encoding="utf-8")
+                    step_attempt = 2
+                    completed = self._execute_step(i, action, name, group, step)
+            except InterruptedError as error:
+                outcome.update(status="stopped", actual=str(error))
+                raise
+            except Exception as error:
+                if failure_report:
+                    capture_failure(failure_report, step_failure(error, outcome, case_attempt, step_attempt),
+                                    self._workbench_failure_screenshot)
+                outcome.update(status="failed", actual=str(error) or type(error).__name__)
+                raise
+            else:
+                if completed is False:
+                    outcome.update(status="skipped", actual="可选入口未出现，已跳过。")
                 else:
-                    try:
-                        log().info(log_success)
-                        element.click()
-                    except Exception:
-                        log().error(log_lose)
-                        raise
+                    actual = "已找到可见的目标元素。" if action == "check" else "操作已完成。"
+                    outcome.update(status="passed", actual=actual)
+            finally:
+                if report:
+                    with open(report, "a", encoding="utf-8") as stream:
+                        stream.write(json.dumps(outcome, ensure_ascii=False) + "\n")
 
-            # 元素长按操作逻辑
-            elif self.yaml.get_operate_type(i) == 'long_press':
+    def _workbench_failure_screenshot(self):
+        package = os.environ.get("WORKBENCH_APP_PACKAGE")
+        if package and self.driver.current_package == package:
+            image = self.driver.get_screenshot_as_png()
+            if self.driver.current_package == package:
+                return image
+        return None
+
+    def _execute_step(self, i, action, path, group, step):
+        log_success = '操作：' + path
+        log_lose = '执行失败：文件位置：' + str(group) + ',' + log_success
+
+        # 元素点击操作逻辑
+        if action == 'click':
+            # 隐式等待3s
+            self.driver.implicitly_wait(3)
+            try:
+                log().info(log_success)
+                self._resolve_element(i).click()
+            except Exception:
+                log().error(log_lose)
+                raise
+
+        # 元素存在则点击，不存在则跳过该步骤（用于可选入口/引导页）
+        elif action == 'click_if_exist':
+            self.driver.implicitly_wait(3)
+            try:
+                element = self._find_if_exist(
+                    self.yaml.get_findtype(i), self.yaml.get_elementinfo(i), self.yaml.get_index(i)
+                )
+            except Exception:
+                element = None
+            if element is None:
+                log().warn('元素不存在，跳过该步骤：' + path)
+                return False
+            else:
                 try:
                     log().info(log_success)
-                    el = self._resolve_element(i)
-                    ActionChains(self.driver).click_and_hold(el=el, duration=self.yaml.get_backtimes(i)).perform()
+                    element.click()
                 except Exception:
                     log().error(log_lose)
                     raise
 
-            # 元素输入文本内容逻辑
-            elif self.yaml.get_operate_type(i) == 'send_keys':
-                self.driver.implicitly_wait(3)
-                try:
+        # 元素长按操作逻辑
+        elif action == 'long_press':
+            try:
+                log().info(log_success)
+                el = self._resolve_element(i)
+                ActionChains(self.driver).click_and_hold(el=el, duration=self.yaml.get_backtimes(i)).perform()
+            except Exception:
+                log().error(log_lose)
+                raise
+
+        # 元素输入文本内容逻辑
+        elif action == 'send_keys':
+            self.driver.implicitly_wait(3)
+            try:
+                log().info(log_success)
+                self._resolve_element(i).send_keys(self.yaml.get_send_content(i))
+            except Exception:
+                log().error(log_lose)
+                raise
+
+        # 元素清除本文内容逻辑
+        elif action == 'clear':
+            self.driver.implicitly_wait(3)
+            try:
+                log().info(log_success)
+                self._resolve_element(i).clear()
+            except Exception:
+                log().error(log_lose)
+                raise
+
+        # 返回逻辑
+        elif action == 'back':
+            for n in range(self.yaml.get_backtimes(i)):
+                self.baseoperate.back()
+
+        # 上滑逻辑
+        elif action == 'swipe_up':
+            for n in range(self.yaml.get_backtimes(i)):
+                self.baseoperate.swipe_up()
+
+        # 下滑逻辑
+        elif action == 'swipe_down':
+            for n in range(self.yaml.get_backtimes(i)):
+                self.baseoperate.swipe_down()
+
+        # 右滑逻辑
+        elif action == 'swipe_right':
+            for n in range(self.yaml.get_backtimes(i)):
+                self.baseoperate.swipe_right()
+
+        # 左滑逻辑
+        elif action == 'swipe_left':
+            for n in range(self.yaml.get_backtimes(i)):
+                self.baseoperate.swipe_left()
+
+        # 键盘输入逻辑，可根据键盘键码keyCode表进行输入
+        elif action == 'keycode':
+            try:
+                log().info(log_success)
+                self.driver.press_keycode(self.yaml.get_backtimes(i))
+            except:
+                log().error(log_lose)
+                raise Exception("此处为自定义错误(键盘输入)，表明无法识别页面元素，common.operate")
+
+        # 强制睡眠逻辑
+        elif action == 'sleep':
+            for n in range(self.yaml.get_backtimes(i)):
+                self.baseoperate.sleep()
+
+        # 页面校验逻辑
+        elif action == 'check':
+            self.driver.implicitly_wait(3)
+            find_type = self.yaml.get_findtype(i)
+            checks = {
+                "id": self.baseoperate.find_id,
+                "xpath": self.baseoperate.find_xpath,
+                "android_uiautomator": self.baseoperate.find_android_uiautomator,
+                "name": self.baseoperate.find_xpath_name,
+                "contains_name": self.baseoperate.find_xpath_contains,
+            }
+            if find_type not in checks:
+                raise ValueError(f"不支持的校验定位方式：{find_type}")
+            if not checks[find_type](self.yaml.get_elementinfo(i)):
+                raise AssertionError(f"{path}。实际结果：未找到可见的目标元素。")
+            if attribute := step.get("check_attribute"):
+                element = self._resolve_element(i)
+                observed = element.text if attribute == "text" else element.get_attribute(attribute)
+                if observed != step.get("check_value"):
+                    raise AssertionError(f"{path}。实际结果：元素文案与预期不一致。")
+
+        # 元素元素之间滑动逻辑
+        elif action == 'element_swipe':
+            # 元素之间滑动逻辑
+            # 隐式等待3s，待处理
+            self.driver.implicitly_wait(3)
+            try:
+                log().info(log_success)
+
+                start_find_type = self.yaml.get_findtype(i)
+                end_find_type = self.yaml.get_end_findtype(i)
+                index = self.yaml.get_index(i)
+
+                start_el = self._resolve_scroll_element(
+                    start_find_type, self.yaml.get_elementinfo(i), index
+                )
+                end_el = self._resolve_scroll_element(
+                    end_find_type, self.yaml.get_end_elementinfo(i), index
+                )
+                self.driver.scroll(start_el, end_el, duration=500)
+            except:
+                log().error(log_lose)
+                raise Exception("此处为自定义错误（元素之间滑动），表明无法识别页面元素，common.operate")
+
+        # 坐标与坐标之间滑动逻辑
+        elif action == 'swipe_px':
+            # 坐标之间滑动逻辑
+            # 隐式等待3s，待处理
+            self.driver.implicitly_wait(3)
+            try:
+                for n in range(self.yaml.get_backtimes(i)):
                     log().info(log_success)
-                    self._resolve_element(i).send_keys(self.yaml.get_send_content(i))
-                except Exception:
-                    log().error(log_lose)
-                    raise
+                    self.baseoperate.swipe_px(self.yaml.get_elementinfo(i),self.yaml.get_findtype(i),self.yaml.get_end_elementinfo(i),self.yaml.get_end_findtype(i))
+            except:
+                log().error(log_lose)
+                raise Exception("此处为自定义错误（坐标之间滑动异常_px），common.operate")
 
-            # 元素清除本文内容逻辑
-            elif self.yaml.get_operate_type(i) == 'clear':
-                self.driver.implicitly_wait(3)
-                try:
+        # 页面百分比之间滑动逻辑
+        elif action == 'swipe_pt':
+            # 百分比之间滑动逻辑
+            # 隐式等待3s，待处理
+            self.driver.implicitly_wait(3)
+            try:
+                for n in range(self.yaml.get_backtimes(i)):
                     log().info(log_success)
-                    self._resolve_element(i).clear()
-                except Exception:
-                    log().error(log_lose)
-                    raise
-
-            # 返回逻辑
-            elif self.yaml.get_operate_type(i) == 'back':
-                for n in range(self.yaml.get_backtimes(i)):
-                    self.baseoperate.back()
-
-            # 上滑逻辑
-            elif self.yaml.get_operate_type(i) == 'swipe_up':
-                for n in range(self.yaml.get_backtimes(i)):
-                    self.baseoperate.swipe_up()
-
-            # 下滑逻辑
-            elif self.yaml.get_operate_type(i) == 'swipe_down':
-                for n in range(self.yaml.get_backtimes(i)):
-                    self.baseoperate.swipe_down()
-
-            # 右滑逻辑
-            elif self.yaml.get_operate_type(i) == 'swipe_right':
-                for n in range(self.yaml.get_backtimes(i)):
-                    self.baseoperate.swipe_right()
-
-            # 左滑逻辑
-            elif self.yaml.get_operate_type(i) == 'swipe_left':
-                for n in range(self.yaml.get_backtimes(i)):
-                    self.baseoperate.swipe_left()
-
-            # 键盘输入逻辑，可根据键盘键码keyCode表进行输入
-            elif self.yaml.get_operate_type(i) == 'keycode':
-                try:
-                    log().info(log_success)
-                    self.driver.press_keycode(self.yaml.get_backtimes(i))
-                except:
-                    log().error(log_lose)
-                    raise Exception("此处为自定义错误(键盘输入)，表明无法识别页面元素，common.operate")
-
-            # 强制睡眠逻辑
-            elif self.yaml.get_operate_type(i) == 'sleep':
-                for n in range(self.yaml.get_backtimes(i)):
-                    self.baseoperate.sleep()
-
-            # 页面校验逻辑
-            elif self.yaml.get_operate_type(i) == 'check':
-                # 校验
-                self.driver.implicitly_wait(3)
-                if self.yaml.get_findtype(i) == 'id':
-                    self.baseoperate.find_id(self.yaml.get_elementinfo(i))
-                elif self.yaml.get_findtype(i) == 'xpath':
-                    self.baseoperate.find_xpath(self.yaml.get_elementinfo(i))
-                elif self.yaml.get_findtype(i) == 'name':
-                    self.baseoperate.find_xpath_name(self.yaml.get_elementinfo(i))
-                elif self.yaml.get_findtype(i) == 'contains_name':
-                    self.baseoperate.find_xpath_contains(self.yaml.get_elementinfo(i))
-
-            # 元素元素之间滑动逻辑
-            elif self.yaml.get_operate_type(i) == 'element_swipe':
-                # 元素之间滑动逻辑
-                # 隐式等待3s，待处理
-                self.driver.implicitly_wait(3)
-                try:
-                    log().info(log_success)
-
-                    start_find_type = self.yaml.get_findtype(i)
-                    end_find_type = self.yaml.get_end_findtype(i)
-                    index = self.yaml.get_index(i)
-
-                    start_el = self._resolve_scroll_element(
-                        start_find_type, self.yaml.get_elementinfo(i), index
-                    )
-                    end_el = self._resolve_scroll_element(
-                        end_find_type, self.yaml.get_end_elementinfo(i), index
-                    )
-                    self.driver.scroll(start_el, end_el, duration=500)
-                except:
-                    log().error(log_lose)
-                    raise Exception("此处为自定义错误（元素之间滑动），表明无法识别页面元素，common.operate")
-
-            # 坐标与坐标之间滑动逻辑
-            elif self.yaml.get_operate_type(i) == 'swipe_px':
-                # 坐标之间滑动逻辑
-                # 隐式等待3s，待处理
-                self.driver.implicitly_wait(3)
-                try:
-                    for n in range(self.yaml.get_backtimes(i)):
-                        log().info(log_success)
-                        self.baseoperate.swipe_px(self.yaml.get_elementinfo(i),self.yaml.get_findtype(i),self.yaml.get_end_elementinfo(i),self.yaml.get_end_findtype(i))
-                except:
-                    log().error(log_lose)
-                    raise Exception("此处为自定义错误（坐标之间滑动异常_px），common.operate")
-
-            # 页面百分比之间滑动逻辑
-            elif self.yaml.get_operate_type(i) == 'swipe_pt':
-                # 百分比之间滑动逻辑
-                # 隐式等待3s，待处理
-                self.driver.implicitly_wait(3)
-                try:
-                    for n in range(self.yaml.get_backtimes(i)):
-                        log().info(log_success)
-                        self.baseoperate.swipe_pt(self.yaml.get_elementinfo(i),self.yaml.get_findtype(i),self.yaml.get_end_elementinfo(i),self.yaml.get_end_findtype(i))
-                except:
-                    log().error(log_lose)
-                    raise Exception("此处为自定义错误（坐标之间滑动异常_pt），common.operate")
+                    self.baseoperate.swipe_pt(self.yaml.get_elementinfo(i),self.yaml.get_findtype(i),self.yaml.get_end_elementinfo(i),self.yaml.get_end_findtype(i))
+            except:
+                log().error(log_lose)
+                raise Exception("此处为自定义错误（坐标之间滑动异常_pt），common.operate")
+        else:
+            raise ValueError(f"不支持的用例操作：{action}")
 
 
 # if __name__ == "__main__":

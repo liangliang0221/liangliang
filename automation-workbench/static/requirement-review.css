@@ -1,0 +1,338 @@
+.requirement-review-layout {
+  display: grid;
+  grid-template-columns: minmax(19rem, .85fr) minmax(0, 1.35fr);
+  align-items: start;
+  gap: var(--workspace-gap);
+}
+
+.requirement-review-layout > .panel {
+  min-width: 0;
+}
+
+.requirement-review-heading {
+  border-bottom: 1px solid var(--line);
+  background: var(--feature-heading);
+}
+
+.requirement-review-heading h2 {
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-heading);
+}
+
+.requirement-review-form,
+.requirement-review-result {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px var(--panel-padding);
+}
+
+.requirement-review-form textarea {
+  min-height: 7rem;
+  resize: vertical;
+}
+
+.requirement-review-form label {
+  color: var(--list-ink);
+}
+
+.requirement-review-materials {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.requirement-review-editor-tools,
+.requirement-review-input-meta,
+.requirement-review-issue-controls,
+.requirement-review-counts,
+.requirement-review-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.requirement-review-editor-tools,
+.requirement-review-input-meta,
+.requirement-review-issue-controls {
+  justify-content: space-between;
+}
+
+.requirement-review-input-meta {
+  align-items: start;
+  font-size: var(--text-small);
+}
+
+.requirement-review-limits {
+  flex: 1 1 10rem;
+  color: var(--list-ink);
+}
+
+.requirement-review-limits > summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.requirement-review-limits > small {
+  display: block;
+  margin-top: 4px;
+}
+
+.requirement-review-submit > button {
+  width: 100%;
+}
+
+.requirement-review-counts .status {
+  min-height: 30px;
+  font-weight: var(--weight-control);
+}
+
+.requirement-review-counts .status:hover,
+.requirement-review-counts .status[aria-pressed="true"] {
+  border-color: currentColor;
+}
+
+.requirement-review-counts [data-review-issue-filter="all"] {
+  background: var(--field);
+  color: var(--list-ink);
+}
+
+.requirement-review-counts [data-review-issue-filter="all"][aria-pressed="true"] {
+  border-color: var(--selection-line);
+  background: var(--list-selection);
+  color: var(--list-accent);
+}
+
+.requirement-review-counts [data-review-issue-filter="all"]::before {
+  content: none;
+}
+
+.requirement-review-files {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.requirement-review-pdf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--field);
+}
+
+.requirement-review-pdf-details {
+  display: flex;
+  flex: 1 1 9rem;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.requirement-review-pdf-details > strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--list-ink);
+  font-weight: var(--weight-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.requirement-review-pdf-details > small {
+  flex: none;
+}
+
+.requirement-review-pdf > .actions {
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
+.requirement-review-status {
+  padding: 18px var(--panel-padding);
+  color: var(--list-ink);
+  overflow-wrap: anywhere;
+}
+
+.requirement-review-summary {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+details.requirement-review-summary {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--field);
+}
+
+.requirement-review-summary > summary {
+  color: var(--list-accent);
+  cursor: pointer;
+}
+
+.requirement-review-summary > summary > strong {
+  font-weight: var(--weight-control);
+}
+
+.requirement-review-summary-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--list-ink);
+}
+
+.requirement-review-summary[open] .requirement-review-summary-preview {
+  display: none;
+}
+
+.requirement-review-issues {
+  display: grid;
+  gap: 9px;
+}
+
+.requirement-review-issue,
+.requirement-review-questions {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--field);
+  overflow-wrap: anywhere;
+}
+
+.requirement-review-issue > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 9px 13px;
+  border-radius: var(--radius-control);
+  color: var(--list-ink);
+  cursor: pointer;
+  list-style: none;
+}
+
+.requirement-review-issue > summary::-webkit-details-marker {
+  display: none;
+}
+
+.requirement-review-issue > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 3px;
+  border-inline-end: 1.5px solid var(--list-marker);
+  border-block-end: 1.5px solid var(--list-marker);
+  transform: rotate(45deg);
+}
+
+.requirement-review-issue[open] > summary::after {
+  transform: rotate(225deg);
+}
+
+.requirement-review-issue > summary:hover,
+.requirement-review-issue[open] > summary {
+  background: var(--list-selection);
+  color: var(--list-accent);
+}
+
+.requirement-review-issue[open] > summary {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.requirement-review-issue > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.requirement-review-issue-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.requirement-review-issue-label > strong {
+  font-weight: var(--weight-body);
+}
+
+.requirement-review-questions,
+.requirement-review-issue-body {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+}
+
+.requirement-review-issue-body {
+  border-top: 1px solid var(--line);
+}
+
+.requirement-review-tags {
+  font-size: var(--text-small);
+}
+
+.requirement-review-issue blockquote {
+  margin: 0;
+  padding: 7px 10px;
+  border-inline-start: 1px solid var(--selection-line);
+  border-radius: var(--radius-compact);
+  background: var(--surface-raised);
+}
+
+.requirement-review-issue blockquote span,
+.requirement-review-findings dt {
+  font-size: var(--text-small);
+  color: var(--list-ink);
+}
+
+.requirement-review-issue blockquote p {
+  margin-top: 3px;
+  white-space: pre-wrap;
+}
+
+.requirement-review-findings {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+}
+
+.requirement-review-findings div {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  align-items: baseline;
+  gap: 9px;
+}
+
+.requirement-review-findings dd {
+  margin: 0;
+}
+
+.requirement-review-questions ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+@media (max-width: 920px) {
+  .requirement-review-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .requirement-review-findings div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
